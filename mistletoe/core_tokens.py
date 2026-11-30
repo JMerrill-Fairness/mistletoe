@@ -452,6 +452,8 @@ class Delimiter:
     def __init__(self, start, end, string):
         self.type = string[start:end]
         self.number = end - start
+        # The length of the whole delimiter run, which `remove` leaves alone.
+        self.run = end - start
         self.active = True
         self.start = start
         self.end = end
@@ -481,8 +483,8 @@ class Delimiter:
             # restrictions apply: the sum of the lengths of the delimiter runs
             # containing the opening and closing delimiters must not be a multiple of 3
             # unless both lengths are multiples of 3.
-            return ((self.number + other.number) % 3 != 0
-                    or (self.number % 3 == 0 and other.number % 3 == 0))
+            return ((self.run + other.run) % 3 != 0
+                    or (self.run % 3 == 0 and other.run % 3 == 0))
         return True
 
     def __repr__(self):
