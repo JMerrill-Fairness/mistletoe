@@ -1,5 +1,6 @@
 import unittest
 from unittest.mock import patch
+from mistletoe import markdown
 from mistletoe import span_token
 
 
@@ -117,6 +118,17 @@ class TestStrikethrough(TestBranchToken):
         self._test_token(next(tokens), 'one')
         self._test_token(next(tokens), 'two')
 
+
+class TestStrikethroughRuns(unittest.TestCase):
+    def test_three_tildes_strike_nothing(self):
+        # GFM 6.5, example 493: three or more tildes do not create a strikethrough.
+        self.assertEqual(markdown('This will ~~~not~~~ strike.\n'),
+                         '<p>This will ~~~not~~~ strike.</p>\n')
+
+    def test_a_closer_takes_the_nearest_opener(self):
+        # Strikethrough is an emphasis type (GFM 6.5): a run after whitespace
+        # closes nothing, and a closer takes the nearest opener.
+        self.assertEqual(markdown('~~a ~~b~~\n'), '<p>~~a <del>b</del></p>\n')
 
 class TestLink(TestBranchToken):
     def test_parse(self):

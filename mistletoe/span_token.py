@@ -87,7 +87,7 @@ class SpanToken(token.Token):
 
 class CoreTokens(SpanToken):
     """
-    Represents core tokens (Strong, Emphasis, Image, Link) during the early stage of parsing.
+    Represents core tokens (Strong, Emphasis, Strikethrough, Image, Link) during the early stage of parsing.
     Replaced with objects of the proper classes in the final stage of parsing.
     """
     precedence = 3
@@ -97,7 +97,9 @@ class CoreTokens(SpanToken):
 
     @classmethod
     def find(cls, string):
-        return core_tokens.find_core_tokens(string, token._root_node)
+        # Tilde runs are delimiters only while Strikethrough is a token type.
+        return core_tokens.find_core_tokens(string, token._root_node,
+                                            strikethrough=any(t is Strikethrough for t in _token_types))
 
 
 class Strong(SpanToken):
@@ -155,10 +157,14 @@ class Strikethrough(SpanToken):
     """
     Strikethrough token. ("~~some text~~")
     This is an inline token. Its children are inline (span) tokens.
+    One of the core tokens: its `~~` runs pair as emphasis delimiters do (GFM 6.5).
+    Listed among the token types, it turns those delimiters on.
     """
     children: Iterable[SpanToken]
 
-    pattern = re.compile(r"(?<!\\)(?:\\\\)*~~(.+?)~~", re.DOTALL)
+    @classmethod
+    def find(cls, string):
+        return ()
 
 
 class Image(SpanToken):
