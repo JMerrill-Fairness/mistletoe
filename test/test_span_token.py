@@ -1,5 +1,6 @@
 import unittest
 from unittest.mock import patch
+from mistletoe import markdown
 from mistletoe import span_token
 
 
@@ -36,11 +37,11 @@ class TestStrong(TestBranchToken):
         self._test_token(next(tokens), '***baz', children=False)
 
     def test_overlapping_delimiter_runs_do_not_crash(self):
+        # commonmark.js, markdown-it and Pandoc all give `**a***<em>a</em>` here.
         tokens = list(span_token.tokenize_inner('**a****a*'))
-        self.assertEqual(len(tokens), 3)
-        self.assertIsInstance(tokens[0], span_token.Strong)
-        self.assertIsInstance(tokens[2], span_token.Emphasis)
-        self.mock.assert_any_call('*')
+        self.assertEqual(len(tokens), 2)
+        self.assertIsInstance(tokens[1], span_token.Emphasis)
+        self.mock.assert_any_call('**a***')
 
     def test_issue_261_asterisk_sequences_do_not_crash(self):
         cases = [
@@ -78,6 +79,12 @@ class TestEmphasis(TestBranchToken):
         self._test_token(next(tokens), 'an example without', children=True)
         self._test_token(next(tokens), 'punctuation', children=False)
 
+
+class TestOpenersBottom(unittest.TestCase):
+    def test_one_bottom_for_each_kind_of_closer(self):
+        # CommonMark, appendix A: a closer that finds no opener limits the
+        # search of later closers of its kind only.
+        self.assertEqual(markdown('_(*__)_'), '<p><em>(*__)</em></p>\n')
 
 class TestInlineCode(TestBranchToken):
     def _test_parse_enclosed(self, encl_type, encl_delimiter):
