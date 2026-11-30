@@ -998,7 +998,10 @@ class Footnote(BlockToken):
         """
         start = -1
         escaped = False
-        for i, c in enumerate(string[offset:], start=offset):
+        # Each scan reads the string in place: iterating over a slice would
+        # copy the rest of the definitions at every definition.
+        for i in range(offset, len(string)):
+            c = string[i]
             if escaped:
                 escaped = False
             elif c == '\\':
@@ -1022,7 +1025,8 @@ class Footnote(BlockToken):
     def match_link_dest(cls, string, offset):
         if string[offset] == '<':
             escaped = False
-            for i, c in enumerate(string[offset + 1:], start=offset + 1):
+            for i in range(offset + 1, len(string)):
+                c = string[i]
                 if c == '\\' and not escaped:
                     escaped = True
                 elif c == '\n' or (c == '<' and not escaped):
@@ -1035,7 +1039,8 @@ class Footnote(BlockToken):
         else:
             escaped = False
             count = 0
-            for i, c in enumerate(string[offset:], start=offset):
+            for i in range(offset, len(string)):
+                c = string[i]
                 if c == '\\' and not escaped:
                     escaped = True
                 elif c in whitespace:
@@ -1066,7 +1071,8 @@ class Footnote(BlockToken):
         else:
             return None
         escaped = False
-        for i, c in enumerate(string[offset + 1:], start=offset + 1):
+        for i in range(offset + 1, len(string)):
+            c = string[i]
             if c == '\\' and not escaped:
                 escaped = True
             elif c == closing and not escaped:
