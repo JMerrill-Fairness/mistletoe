@@ -244,8 +244,8 @@ class Priced(ast.NodeTransformer):
 
 
 def work_of(source, *more):
-    """The operations that core_tokens, and each class in `more`, perform to
-    render `source`: one for each of their statements that runs, and for each
+    """The operations that core_tokens, and each class or function in `more`,
+    perform to render `source`: one for each of their statements that runs, and for each
     operation in them whose cost grows with its operands, the most elements
     that operation can read, copy or move, whether in Python or in C."""
     priced, functions, classes = {}, [], set()
@@ -342,10 +342,11 @@ class TestCoreTokens(TestCase):
                                        ('[a]: <b> "t"\n', 'href="b" title="t"'),
                                        ("[a]:\n  b\n  'c'\n", 'href="b" title="c"')):
             with self.subTest(definition=definition):
-                # Footnote reads definitions; FileWrapper and EscapeSequence
-                # are the other code it calls.
+                # Footnote reads definitions; FileWrapper, EscapeSequence and
+                # block_token._blank are the other code it calls.
                 small, large = (work_of(definition * size + '\n[a]\n', block_token.Footnote,
-                                        block_tokenizer.FileWrapper, span_token.EscapeSequence)
+                                        block_tokenizer.FileWrapper, span_token.EscapeSequence,
+                                        block_token._blank)
                                 for size in (n, 2 * n))
                 self.assertLess(large, 3 * small)
                 self.assertEqual(markdown(definition * n + '\n[a]\n'),
