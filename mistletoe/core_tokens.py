@@ -191,12 +191,17 @@ def process_emphasis(string, stack_bottom, delimiters, matches):
     first = 0 if stack_bottom is None else stack_bottom + 1
     delimiters[first:] = [delimiter for delimiter in delimiters[first:]
                           if not delimiter.removed]
-    bottoms = dict.fromkeys('*_~', stack_bottom)
+    # A closer that finds no opener sets a bottom for the later closers of its
+    # kind: the delimiter character, whether the closer can also open, and its
+    # run length mod 3 (CommonMark, appendix A: openers_bottom). Each bottom is
+    # the delimiter below that closer, kept as the object, since matches delete
+    # delimiters and shift the positions of the rest.
+    bottoms = {}
     curr_pos = next_closer(stack_bottom, delimiters)
     while curr_pos is not None:
         closer = delimiters[curr_pos]
-        bottom = bottoms[closer.type[0]]
-        open_pos = matching_opener(curr_pos, delimiters, bottom)
+        kind = (closer.type[0], closer.open, closer.run % 3)
+        open_pos = matching_opener(curr_pos, delimiters, bottoms.get(kind), stack_bottom)
         if open_pos is not None:
             opener = delimiters[open_pos]
             n = 2 if closer.number >= 2 and opener.number >= 2 else 1
@@ -222,7 +227,7 @@ def process_emphasis(string, stack_bottom, delimiters, matches):
             if curr_pos < 0:
                 curr_pos = 0
         else:
-            bottoms[closer.type[0]] = curr_pos - 1 if curr_pos > 1 else None
+            bottoms[kind] = delimiters[curr_pos - 1] if curr_pos > 0 else None
             if not closer.open:
                 delimiters.remove(closer)
             else:
@@ -437,16 +442,19 @@ def next_closer(curr_pos, delimiters):
     return None
 
 
-def matching_opener(curr_pos, delimiters, bottom):
-    if curr_pos > 0:
-        curr_delimiter = delimiters[curr_pos]
-        index = curr_pos - 1
-        for delimiter in delimiters[curr_pos - 1:bottom:-1]:
-            if (hasattr(delimiter, 'open')
-                    and delimiter.open
-                    and delimiter.closed_by(curr_delimiter)):
-                return index
-            index -= 1
+def matching_opener(curr_pos, delimiters, bottom=None, stack_bottom=None):
+    # Search down from the closer, stopping at the `bottom` delimiter and above
+    # the position `stack_bottom`, both left out.
+    curr_delimiter = delimiters[curr_pos]
+    lowest = -1 if stack_bottom is None else stack_bottom
+    for index in range(curr_pos - 1, lowest, -1):
+        delimiter = delimiters[index]
+        if delimiter is bottom:
+            break
+        if (hasattr(delimiter, 'open')
+                and delimiter.open
+                and delimiter.closed_by(curr_delimiter)):
+            return index
     return None
 
 

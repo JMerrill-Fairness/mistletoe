@@ -100,6 +100,12 @@ class TestDelimitersOutsideAutolinksAndHtml(unittest.TestCase):
         self.assertEqual(markdown('_a <span title="_">b_'),
                          '<p><em>a <span title="_">b</em></p>\n')
 
+class TestOpenersBottom(unittest.TestCase):
+    def test_one_bottom_for_each_kind_of_closer(self):
+        # CommonMark, appendix A: a closer that finds no opener limits the
+        # search of later closers of its kind only.
+        self.assertEqual(markdown('_(*__)_'), '<p><em>(*__)</em></p>\n')
+
 class TestInlineCode(TestBranchToken):
     def _test_parse_enclosed(self, encl_type, encl_delimiter):
         token = self._test_parse(encl_type, '{delim}`some text`{delim}'.format(delim=encl_delimiter), 'some text')
