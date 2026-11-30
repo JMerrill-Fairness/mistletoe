@@ -92,6 +92,14 @@ class TestRuleOfThree(unittest.TestCase):
         self.assertEqual(markdown('***a** b**c'),
                          '<p><em><strong>a</strong> b</em>*c</p>\n')
 
+class TestDelimitersOutsideAutolinksAndHtml(unittest.TestCase):
+    def test_autolinks_and_raw_html_hold_no_delimiters(self):
+        # CommonMark 6.1: autolinks and raw HTML bind more tightly than emphasis.
+        self.assertEqual(markdown('*a <http://x*> b*'),
+                         '<p><em>a <a href="http://x*">http://x*</a> b</em></p>\n')
+        self.assertEqual(markdown('_a <span title="_">b_'),
+                         '<p><em>a <span title="_">b</em></p>\n')
+
 class TestInlineCode(TestBranchToken):
     def _test_parse_enclosed(self, encl_type, encl_delimiter):
         token = self._test_parse(encl_type, '{delim}`some text`{delim}'.format(delim=encl_delimiter), 'some text')

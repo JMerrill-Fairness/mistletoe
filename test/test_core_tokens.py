@@ -39,6 +39,8 @@ PRICES = {
     len: lambda r, a, x: 1, ord: lambda r, a, x: 1, hasattr: lambda r, a, x: 1,
     iter: lambda r, a, x: 1, next: lambda r, a, x: 1, range: lambda r, a, x: 1,
     enumerate: lambda r, a, x: 1,
+    # A sort makes at most n log n comparisons.
+    sorted: lambda r, a, x: len(x) * max(1, len(x).bit_length()),
     (list, 'append'): lambda r, a, x: 1,
     (list, 'pop'): lambda r, a, x: popped(r, a),
     (list, 'remove'): lambda r, a, x: len(r) + 1,

@@ -30,7 +30,7 @@ _code_matches: list[re.Match[str]] = []
 _code_matches_source: tuple[str, object] | None = None
 
 
-def find_core_tokens(string, root):
+def find_core_tokens(string, root, atomic=()):
     # InlineCode.find collects the code spans of the string scanned last.
     global _code_matches, _code_matches_source
     _code_matches = []
@@ -46,8 +46,15 @@ def find_core_tokens(string, root):
     i = 0
     # the end of a backtick string that opened no code span: none inside it does
     literal_until = 0
+    skips = _Skips(atomic)
     bracket_prefix = _unescaped_bracket_prefix(string) if root and root.footnotes else None
     while i < len(string):
+        skip_to = skips.end_at(i)
+        if skip_to is not None:
+            _close_run(delimiters, in_delimiter_run, start, i if not escaped else i - 1, string)
+            in_delimiter_run, escaped = None, False
+            i = skip_to
+            continue
         c = string[i]
         if c == '`' and not escaped and i >= literal_until:
             # A backtick string the scan reaches opens a code span if a string of
@@ -92,6 +99,33 @@ def find_core_tokens(string, root):
         delimiters.append(Delimiter(start, i if not escaped else i - 1, string))
     process_emphasis(string, None, delimiters, matches)
     return matches
+
+
+class _Skips:
+    """
+    The autolinks and raw HTML a scan passes over, as (start, end) pairs: like
+    code spans, they bind more tightly than emphasis and links (CommonMark 6.1).
+    """
+
+    def __init__(self, spans):
+        self._spans = iter(sorted(spans))
+        self._next = next(self._spans, None)
+
+    def end_at(self, i):
+        """Where the span opening at `i` ends, or None. Spans opening before `i` are passed over."""
+        while self._next is not None and self._next[0] < i:
+            self._next = next(self._spans, None)
+        if self._next is None or self._next[0] != i:
+            return None
+        end = self._next[1]
+        self._next = next(self._spans, None)
+        return end
+
+
+def _close_run(delimiters, run, start, end, string):
+    """Add the delimiter run from `start` to `end` when one is open."""
+    if run is not None:
+        delimiters.append(Delimiter(start, end, string))
 
 
 def _unescaped_bracket_prefix(string):
