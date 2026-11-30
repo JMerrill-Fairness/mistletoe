@@ -30,6 +30,11 @@ _code_matches: list[re.Match[str]] = []
 _code_matches_source: tuple[str, object] | None = None
 
 
+# Stands for the text of a MatchObj field that is read from the match's
+# string only when it is asked for.
+UNREAD = object()
+
+
 def find_core_tokens(string, root, atomic=(), strikethrough=False):
     # InlineCode.find collects the code spans of the string scanned last.
     global _code_matches, _code_matches_source
@@ -186,28 +191,31 @@ def find_link_image(string, offset, delimiters, matches, root=None, bracket_pref
 
 
 def process_emphasis(string, stack_bottom, delimiters, matches):
-    # Drop the openers find_link_image marked removed. All the delimiters
-    # above the stack bottom are deleted at the end, so this copies each once.
+    # The delimiters above stack_bottom are kept in two lists: those read so far and still
+    # in play, in order (passed), and those not read yet, nearest last (ahead). The closer
+    # being read is at the end of ahead. Each delimiter that is dropped or read comes off
+    # the end of a list, so no list is copied or shifted. ahead leaves out the openers
+    # find_link_image marked removed; every delimiter from stack_bottom on is deleted at
+    # the end.
     first = 0 if stack_bottom is None else stack_bottom + 1
-    delimiters[first:] = [delimiter for delimiter in delimiters[first:]
-                          if not delimiter.removed]
+    passed = []
+    ahead = [delimiter for delimiter in delimiters[first:][::-1] if not delimiter.removed]
     # A closer that finds no opener sets a bottom for the later closers of its
     # kind: the delimiter character, whether the closer can also open, and its
     # run length mod 3 (CommonMark, appendix A: openers_bottom). Each bottom is
     # the delimiter below that closer, kept as the object, since matches delete
-    # delimiters and shift the positions of the rest.
+    # delimiters below the closer.
     bottoms = {}
-    curr_pos = next_closer(stack_bottom, delimiters)
-    while curr_pos is not None:
-        closer = delimiters[curr_pos]
+    closer = next_closer(passed, ahead)
+    while closer is not None:
         kind = (closer.type[0], closer.open, closer.run % 3)
-        open_pos = matching_opener(curr_pos, delimiters, bottoms.get(kind), stack_bottom)
+        open_pos = matching_opener(passed, closer, bottoms.get(kind))
         if open_pos is not None:
-            opener = delimiters[open_pos]
+            opener = passed[open_pos]
             n = 2 if closer.number >= 2 and opener.number >= 2 else 1
             start = opener.end - n
             end = closer.start + n
-            match = MatchObj(start, end, (start + n, end - n, string[start + n:end - n]))
+            match = MatchObj(start, end, (start + n, end - n, UNREAD), string=string)
             if closer.type[0] == '~':
                 match.type = 'Strikethrough'
             else:
@@ -215,24 +223,21 @@ def process_emphasis(string, stack_bottom, delimiters, matches):
             match.delimiter = string[start]
             matches.append(match)
             # remove all delimiters in between
-            del delimiters[open_pos + 1:curr_pos]
-            curr_pos -= curr_pos - open_pos - 1
+            del passed[open_pos + 1:]
             # remove appropriate number of chars from delimiters
             if not opener.remove(n, left=False):
-                delimiters.remove(opener)
-                curr_pos -= 1
+                passed.pop()
             if not closer.remove(n, left=True):
-                delimiters.remove(closer)
-                curr_pos -= 1
-            if curr_pos < 0:
-                curr_pos = 0
+                ahead.pop()
+                # read on from the delimiter before the closer
+                if passed:
+                    ahead.append(passed.pop())
         else:
-            bottoms[kind] = delimiters[curr_pos - 1] if curr_pos > 0 else None
-            if not closer.open:
-                delimiters.remove(closer)
-            else:
-                curr_pos += 1
-        curr_pos = next_closer(curr_pos, delimiters)
+            bottoms[kind] = passed[-1] if passed else None
+            ahead.pop()
+            if closer.open:
+                passed.append(closer)
+        closer = next_closer(passed, ahead)
     del delimiters[stack_bottom:]
 
 
@@ -256,9 +261,9 @@ def match_link_image(string, offset, delimiter, root=None, bracket_prefix=None):
                 if paren_index < len(string) and string[paren_index] == ')':
                     end = paren_index + 1
                     match = MatchObj(start, end,
-                                      (text_start, text_end, string[text_start:text_end]),
+                                      (text_start, text_end, UNREAD),
                                       (dest_start, dest_end, dest),
-                                      (title_start, title_end, title))
+                                      (title_start, title_end, title), string=string)
                     match.type = 'Link' if not image else 'Image'
                     match.dest_type = "angle_uri" if dest_start < dest_end and string[dest_start] == "<" else "uri"
                     match.title_delimiter = string[title_start] if title_start < title_end else None
@@ -271,9 +276,9 @@ def match_link_image(string, offset, delimiter, root=None, bracket_prefix=None):
             match_info, (dest, title) = result
             end = match_info[1]
             match = MatchObj(start, end,
-                              (text_start, text_end, string[text_start:text_end]),
+                              (text_start, text_end, UNREAD),
                               (-1, -1, dest),
-                              (-1, -1, title))
+                              (-1, -1, title), string=string)
             match.type = 'Link' if not image else 'Image'
             match.label = match_info[2]
             match.dest_type = "full"
@@ -436,25 +441,31 @@ def normalize_label(text):
     return ' '.join(text.split()).casefold()
 
 
-def next_closer(curr_pos, delimiters):
-    for i, delimiter in enumerate(delimiters[curr_pos:], start=curr_pos or 0):
+def next_closer(passed, ahead):
+    """
+    Moves the delimiters before the next closer from the end of ahead to passed,
+    and returns that closer, which stays at the end of ahead, or None.
+    """
+    while ahead:
+        delimiter = ahead[-1]
         if hasattr(delimiter, 'close') and delimiter.close:
-            return i
+            return delimiter
+        passed.append(ahead.pop())
     return None
 
 
-def matching_opener(curr_pos, delimiters, bottom=None, stack_bottom=None):
-    # Search down from the closer, stopping at the `bottom` delimiter and above
-    # the position `stack_bottom`, both left out.
-    curr_delimiter = delimiters[curr_pos]
-    lowest = -1 if stack_bottom is None else stack_bottom
-    for index in range(curr_pos - 1, lowest, -1):
-        delimiter = delimiters[index]
+def matching_opener(passed, closer, bottom=None):
+    """
+    The index of the last delimiter in passed, above the delimiter bottom, that is
+    an opener closer closes, or None.
+    """
+    for index in range(len(passed) - 1, -1, -1):
+        delimiter = passed[index]
         if delimiter is bottom:
             break
         if (hasattr(delimiter, 'open')
                 and delimiter.open
-                and delimiter.closed_by(curr_delimiter)):
+                and delimiter.closed_by(closer)):
             return index
     return None
 
@@ -589,20 +600,28 @@ class MatchObj:
     title_delimiter: str | None
     label: str
 
-    def __init__(self, start, end, *fields):
+    def __init__(self, start, end, *fields, string=''):
         self._start = start
         self._end = end
-        self.fields = fields
+        self._fields = fields
+        self._string = string
+
+    @property
+    def fields(self):
+        # A field given as (start, end, UNREAD) reads its text from the string
+        # only when asked for it.
+        return tuple((start, end, self._string[start:end] if text is UNREAD else text)
+                     for start, end, text in self._fields)
 
     def start(self, n=0):
         if n == 0:
             return self._start
-        return self.fields[n - 1][0]
+        return self._fields[n - 1][0]
 
     def end(self, n=0):
         if n == 0:
             return self._end
-        return self.fields[n - 1][1]
+        return self._fields[n - 1][1]
 
     def group(self, n=0):
         if n == 0:
