@@ -50,6 +50,7 @@ PRICES = {
     (str, 'startswith'): lambda r, a, x: max(map(len, a[0] if isinstance(a[0], tuple) else [a[0]])),
     (str, 'join'): lambda r, a, x: len(x),
     (dict, 'get'): lambda r, a, x: max(1, size(a[0])),
+    (dict, 'fromkeys'): lambda r, a, x: len(x),
     isinstance: lambda r, a, x: 1,
     (str, 'lstrip'): lambda r, a, x: len(r),
     (str, 'count'): lambda r, a, x: len(r),

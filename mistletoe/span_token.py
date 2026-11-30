@@ -2,7 +2,6 @@
 Built-in span-level token classes.
 """
 
-import bisect
 import html
 import re
 from typing import Iterable, Optional, Sequence, Union
@@ -114,7 +113,7 @@ class SpanToken(token.Token):
 
 class CoreTokens(SpanToken):
     """
-    Represents core tokens (Strong, Emphasis, Image, Link) during the early stage of parsing.
+    Represents core tokens (Strong, Emphasis, Strikethrough, Image, Link) during the early stage of parsing.
     Replaced with objects of the proper classes in the final stage of parsing.
     """
     precedence = 3
@@ -129,7 +128,9 @@ class CoreTokens(SpanToken):
                   for token_type in (AutoLink, HtmlSpan)
                   if any(registered is token_type for registered in _token_types)
                   for match in token_type.find(string)]
-        return core_tokens.find_core_tokens(string, token._root_node, atomic=atomic)
+        # Tilde runs are delimiters only while Strikethrough is a token type.
+        return core_tokens.find_core_tokens(string, token._root_node, atomic=atomic,
+                                            strikethrough=any(t is Strikethrough for t in _token_types))
 
 
 def _opening(match):
@@ -198,38 +199,14 @@ class Strikethrough(SpanToken):
     """
     Strikethrough token. ("~~some text~~")
     This is an inline token. Its children are inline (span) tokens.
+    One of the core tokens: its `~~` runs pair as emphasis delimiters do (GFM 6.5).
+    Listed among the token types, it turns those delimiters on.
     """
     children: Iterable[SpanToken]
 
-    # A code span wins any overlap with a strikethrough, as with emphasis.
-    precedence = 4
-    # A strikethrough on its own; `find` also leaves out tildes in code spans.
-    pattern = re.compile(r"~~(?!\s)((?:\\.|[^\\])+?)(?<!\s)~~", re.DOTALL)
-
     @classmethod
     def find(cls, string):
-        # Pair each `~~` with the next one, left to right and never overlapping,
-        # leaving out each whose first tilde is escaped or inside a code span.
-        # As with emphasis, whitespace may follow no opener and precede no closer.
-        codes = [(code.start(1), code.end()) for code in InlineCode.pattern.finditer(string)]
-        tildes = []
-        code = 0
-        for found in re.finditer('(?=~~)', string):
-            start = found.start()
-            while code < len(codes) and codes[code][1] <= start:
-                code += 1
-            if not _escaped(string, start) and not (code < len(codes) and codes[code][0] < start):
-                tildes.append(start)
-        openers = [start for start in tildes if start + 2 < len(string) and not string[start + 2].isspace()]
-        closers = [start for start in tildes if not string[start - 1].isspace()]
-        position = 0
-        for start in openers:
-            if start < position:
-                continue
-            index = bisect.bisect_left(closers, start + 3)
-            if index < len(closers):
-                position = closers[index] + 2
-                yield cls.pattern.fullmatch(string, start, position)
+        return ()
 
 
 class Image(SpanToken):

@@ -30,7 +30,7 @@ _code_matches: list[re.Match[str]] = []
 _code_matches_source: tuple[str, object] | None = None
 
 
-def find_core_tokens(string, root, atomic=()):
+def find_core_tokens(string, root, atomic=(), strikethrough=False):
     # InlineCode.find collects the code spans of the string scanned last.
     global _code_matches, _code_matches_source
     _code_matches = []
@@ -65,7 +65,7 @@ def find_core_tokens(string, root, atomic=()):
                 literal_until = _backticks.match(string, i).end()
             else:
                 if in_delimiter_run is not None:
-                    delimiters.append(Delimiter(start, i, string))
+                    _add_run(delimiters, start, i, string)
                     in_delimiter_run = None
                 _code_matches.append(code_match)
                 i = code_match.end()
@@ -75,9 +75,9 @@ def find_core_tokens(string, root, atomic=()):
             i += 1
             continue
         if in_delimiter_run is not None and (c != in_delimiter_run or escaped):
-            delimiters.append(Delimiter(start, i if not escaped else i - 1, string))
+            _add_run(delimiters, start, i if not escaped else i - 1, string)
             in_delimiter_run = None
-        if in_delimiter_run is None and (c == '*' or c == '_') and not escaped:
+        if in_delimiter_run is None and (c == '*' or c == '_' or c == '~' and strikethrough) and not escaped:
             in_delimiter_run = c
             start = i
         if not escaped:
@@ -96,7 +96,7 @@ def find_core_tokens(string, root, atomic=()):
         i += 1
     if in_delimiter_run:
         # A backslash ending the text is no part of the run before it.
-        delimiters.append(Delimiter(start, i if not escaped else i - 1, string))
+        _add_run(delimiters, start, i if not escaped else i - 1, string)
     process_emphasis(string, None, delimiters, matches)
     return matches
 
@@ -125,6 +125,12 @@ class _Skips:
 def _close_run(delimiters, run, start, end, string):
     """Add the delimiter run from `start` to `end` when one is open."""
     if run is not None:
+        _add_run(delimiters, start, end, string)
+
+
+def _add_run(delimiters, start, end, string):
+    # A run of tildes delimits a strikethrough only when it has two (GFM 6.5).
+    if string[start] != '~' or end - start == 2:
         delimiters.append(Delimiter(start, end, string))
 
 
@@ -185,12 +191,11 @@ def process_emphasis(string, stack_bottom, delimiters, matches):
     first = 0 if stack_bottom is None else stack_bottom + 1
     delimiters[first:] = [delimiter for delimiter in delimiters[first:]
                           if not delimiter.removed]
-    star_bottom = stack_bottom
-    underscore_bottom = stack_bottom
+    bottoms = dict.fromkeys('*_~', stack_bottom)
     curr_pos = next_closer(stack_bottom, delimiters)
     while curr_pos is not None:
         closer = delimiters[curr_pos]
-        bottom = star_bottom if closer.type[0] == '*' else underscore_bottom
+        bottom = bottoms[closer.type[0]]
         open_pos = matching_opener(curr_pos, delimiters, bottom)
         if open_pos is not None:
             opener = delimiters[open_pos]
@@ -198,7 +203,10 @@ def process_emphasis(string, stack_bottom, delimiters, matches):
             start = opener.end - n
             end = closer.start + n
             match = MatchObj(start, end, (start + n, end - n, string[start + n:end - n]))
-            match.type = 'Strong' if n == 2 else 'Emphasis'
+            if closer.type[0] == '~':
+                match.type = 'Strikethrough'
+            else:
+                match.type = 'Strong' if n == 2 else 'Emphasis'
             match.delimiter = string[start]
             matches.append(match)
             # remove all delimiters in between
@@ -214,11 +222,7 @@ def process_emphasis(string, stack_bottom, delimiters, matches):
             if curr_pos < 0:
                 curr_pos = 0
         else:
-            bottom = curr_pos - 1 if curr_pos > 1 else None
-            if closer.type[0] == '*':
-                star_bottom = bottom
-            else:
-                underscore_bottom = bottom
+            bottoms[closer.type[0]] = curr_pos - 1 if curr_pos > 1 else None
             if not closer.open:
                 delimiters.remove(closer)
             else:
@@ -447,7 +451,7 @@ def matching_opener(curr_pos, delimiters, bottom):
 
 
 def is_opener(start, end, string):
-    if string[start] == '*':
+    if string[start] in '*~':
         return is_left_delimiter(start, end, string)
     is_right = is_right_delimiter(start, end, string)
     return (is_left_delimiter(start, end, string)
@@ -456,7 +460,7 @@ def is_opener(start, end, string):
 
 
 def is_closer(start, end, string):
-    if string[start] == '*':
+    if string[start] in '*~':
         return is_right_delimiter(start, end, string)
     is_left = is_left_delimiter(start, end, string)
     return (is_right_delimiter(start, end, string)
@@ -529,7 +533,7 @@ class Delimiter:
         self.removed = False  # set by find_link_image
         self.start = start
         self.end = end
-        if self.type.startswith(('*', '_')):
+        if self.type.startswith(('*', '_', '~')):
             self.open = is_opener(start, end, string)
             self.close = is_closer(start, end, string)
 
@@ -550,6 +554,9 @@ class Delimiter:
     def closed_by(self, other):
         if self.type[0] != other.type[0]:
             return False
+        if self.type[0] == '~':
+            # Strikethrough runs pair only with a run of the same length.
+            return self.number == other.number
         if self.open and self.close or other.open and other.close:
             # if either of the delimiters can both open and close emphasis, then additional
             # restrictions apply: the sum of the lengths of the delimiter runs
@@ -560,7 +567,7 @@ class Delimiter:
         return True
 
     def __repr__(self):
-        if not self.type.startswith(('*', '_')):
+        if not self.type.startswith(('*', '_', '~')):
             return '<Delimiter type={} active={}>'.format(repr(self.type), self.active)
         return '<Delimiter type={} active={} open={} close={}>'.format(repr(self.type), self.active, self.open, self.close)
 
