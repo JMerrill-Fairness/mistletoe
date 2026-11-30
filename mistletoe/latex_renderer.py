@@ -121,11 +121,8 @@ class LaTeXRenderer(BaseRenderer):
 
     def render_table(self, token):
         def render_align(column_align):
-            if column_align != [None]:
-                cols = [get_align(col) for col in token.column_align]
-                return '{{{}}}'.format(' '.join(cols))
-            else:
-                return ''
+            cols = [get_align(col) for col in column_align]
+            return '{{{}}}'.format(' '.join(cols))
 
         def get_align(col):
             if col is None:
@@ -134,7 +131,7 @@ class LaTeXRenderer(BaseRenderer):
                 return 'c'
             elif col == 1:
                 return 'r'
-            raise RuntimeError('Unrecognized align option: ' + col)
+            raise RuntimeError('Unrecognized align option: {}'.format(col))
 
         template = ('\\begin{{tabular}}{align}\n'
                     '{inner}'

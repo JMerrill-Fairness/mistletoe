@@ -110,8 +110,32 @@ class TestLaTeXRenderer(TestCase):
             expected = '\\begin{tabular}{l c r}\nrow\n\\hline\ninner\\end{tabular}\n'
             self._test_token('Table', expected, column_align=[None, 0, 1])
 
+    def test_table_column_spec_has_one_letter_per_column(self):
+        func_path = 'mistletoe.latex_renderer.LaTeXRenderer.render_table_row'
+        for column_align, spec in [
+            ([], '{}'),
+            ([None], '{l}'),
+            ([0], '{c}'),
+            ([1], '{r}'),
+            ([None, None], '{l l}'),
+            ([1, 0], '{r c}'),
+        ]:
+            with self.subTest(column_align=column_align):
+                with mock.patch(func_path, autospec=True, return_value='row\n'):
+                    expected = ('\\begin{tabular}' + spec
+                                + '\nrow\n\\hline\ninner\\end{tabular}\n')
+                    self._test_token('Table', expected, column_align=column_align)
+
+    def test_table_with_an_unknown_alignment_raises(self):
+        func_path = 'mistletoe.latex_renderer.LaTeXRenderer.render_table_row'
+        with mock.patch(func_path, autospec=True, return_value='row\n'):
+            with self.assertRaises(RuntimeError) as raised:
+                self._test_token('Table', None, column_align=[None, 2])
+        self.assertIs(type(raised.exception), RuntimeError)
+        self.assertEqual(str(raised.exception), 'Unrecognized align option: 2')
+
     def test_table_without_header(self):
-        expected = ('\\begin{tabular}\ninner\\end{tabular}\n')
+        expected = ('\\begin{tabular}{l}\ninner\\end{tabular}\n')
         self._test_token('Table', expected, without_attrs=['header'],
                          column_align=[None])
 
@@ -133,6 +157,19 @@ class TestLaTeXRenderer(TestCase):
                   'inner'
                   '\\end{document}\n')
         self._test_token('Document', expected, footnotes={})
+
+
+class TestTableColumnSpec(TestCase):
+    def test_one_column_table_without_alignment_gets_a_left_column(self):
+        expected = ('\\documentclass{article}\n'
+                    '\\begin{document}\n'
+                    '\\begin{tabular}{l}\n'
+                    'a \\\\\n'
+                    '\\hline\n'
+                    'b \\\\\n'
+                    '\\end{tabular}\n'
+                    '\\end{document}\n')
+        self.assertEqual(markdown('| a |\n|---|\n| b |\n', LaTeXRenderer), expected)
 
 
 class TestHtmlEntity(TestCase):
