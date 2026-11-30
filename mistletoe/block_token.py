@@ -71,6 +71,101 @@ def reset_tokens():
     _token_types = [globals()[cls_name] for cls_name in __all__]
 
 
+class _OpenLeaf:
+    """
+    What a quote's or list item's content lines leave open at their deepest
+    level. Only an open paragraph takes a lazy continuation line (CommonMark 5.1
+    and 5.2), so a container asks this before it takes a line without its marker.
+    It tracks the lines one at a time, so a long container costs no reparsing.
+    """
+    _quote_marker = re.compile(r' {0,3}> ?')
+    _closing_fence = re.compile(r' {0,3}(`{3,}|~{3,})[ \t]*$')
+    _setext_underline = re.compile(r' {0,3}(=+|-+)[ \t]*$')
+
+    def __init__(self):
+        self.kind = None  # 'paragraph', 'fence', 'html', 'code' or None
+        self._fence = ''
+        self._end = None
+        self._depth = 0  # how many nested quote markers the open block sits behind
+
+    @property
+    def paragraph(self):
+        return self.kind == 'paragraph'
+
+    def add(self, line):
+        # The checks below read a line with its line ending, which a heading
+        # needs, and the last line of a document may have none.
+        if not line.endswith('\n'):
+            line += '\n'
+        if self.kind in ('fence', 'html', 'code'):
+            inner = self._inside(line)
+            if inner is not None and self._continues(inner):
+                return
+        self.kind = None if line.strip() == '' else self._open(line)
+
+    def _inside(self, line):
+        # The line past the quote markers the open block sits behind; None when
+        # it lacks them, since the quote holding the block then ends with it.
+        for _ in range(self._depth):
+            quote = self._quote_marker.match(line)
+            if quote is None:
+                return None
+            line = line[quote.end():]
+        return line
+
+    def _continues(self, line):
+        # Whether the open fence, HTML block or indented code takes the line.
+        if self.kind == 'fence':
+            closing = self._closing_fence.match(line)
+            if (closing and closing.group(1)[0] == self._fence[0]
+                    and len(closing.group(1)) >= len(self._fence)):
+                self.kind = None
+            return True
+        if self.kind == 'html':
+            if (line.strip() == '' if self._end is None else self._end in line.casefold()):
+                self.kind = None
+            return True
+        return line.strip() == '' or bool(BlockCode.start(line))
+
+    def _open(self, line):
+        # What a content line leaves open, past the quotes and list items it opens.
+        paragraph_open = self.kind == 'paragraph'
+        depth = 0
+        while True:
+            # a nested quote or list item starts a container of its own
+            quote = self._quote_marker.match(line)
+            marker = None if quote else ListItem.parse_marker(line)
+            if quote:
+                line, depth = line[quote.end():], depth + 1
+            elif marker is not None and marker[3].strip() != '':
+                line = marker[3]
+            elif marker is not None:
+                # an empty list item cannot interrupt a paragraph, so there it is text
+                return self._text(line) if paragraph_open else None
+            else:
+                self._depth = depth
+                return self._leaf(line, paragraph_open)
+            paragraph_open = False
+
+    def _text(self, line):
+        # Paragraph text, unless it is a setext underline, which closes the paragraph.
+        return None if self._setext_underline.match(line) else 'paragraph'
+
+    def _leaf(self, line, paragraph_open):
+        if CodeFence.start(line):
+            self._fence = CodeFence._open_info[1]
+            return 'fence'
+        html = HtmlBlock.start(line)
+        if html and not (html == 7 and paragraph_open):
+            self._end = HtmlBlock._end_cond
+            return None if self._end is not None and self._end in line.casefold() else 'html'
+        if Heading.start(line) or ThematicBreak.start(line):
+            return None
+        if paragraph_open:
+            return self._text(line)
+        return 'code' if BlockCode.start(line) else 'paragraph'
+
+
 class BlockToken(token.Token):
     """
     Base class for block-level tokens. Recursively parse inner tokens.
@@ -269,10 +364,8 @@ class Quote(BlockToken):
         line_buffer = [line]
         start_line = lines.line_number()
 
-        # set booleans
-        in_code_fence = CodeFence.start(line)
-        in_block_code = BlockCode.start(line)
-        blank_line = line.strip() == ''
+        leaf = _OpenLeaf()
+        leaf.add(line)
 
         # following lines
         next_line = lines.peek()
@@ -288,12 +381,10 @@ class Quote(BlockToken):
                 if stripped[1] == ' ':
                     prepend += 1
                 stripped = stripped[prepend:]
-                in_code_fence = CodeFence.start(stripped)
-                in_block_code = BlockCode.start(stripped)
-                blank_line = stripped.strip() == ''
+                leaf.add(stripped)
                 line_buffer.append(stripped)
-            elif in_code_fence or in_block_code or blank_line:
-                # not paragraph continuation text
+            elif not leaf.paragraph:
+                # only a paragraph takes a lazy continuation line
                 break
             else:
                 # lazy continuation, preserve whitespace
@@ -670,6 +761,8 @@ class ListItem(BlockToken):
                 return (parse_buffer, indentation, prepend, leader, start_line), next_marker
         else:
             line_buffer.append(content)
+        leaf = _OpenLeaf()
+        leaf.add(content)
 
         # loop over the following lines, looking for the end of the list item
         breaking_tokens = [t for t in lines.token_types if hasattr(t, 'check_interrupts_paragraph') and not t == List]
@@ -677,9 +770,7 @@ class ListItem(BlockToken):
         while True:
             if next_line is None:
                 # list item ends here because we have reached the end of content
-                if newline_count:
-                    lines.backstep()
-                    del line_buffer[-newline_count:]
+                cls._drop_trailing_blanks(lines, line_buffer, newline_count)
                 break
 
             continuation = cls.parse_continuation(next_line, prepend)
@@ -688,21 +779,20 @@ class ListItem(BlockToken):
                 # the list item, but it should be included anyway by lazy continuation...
                 # ...unless it's the start of another token
                 if any(token_type.check_interrupts_paragraph(lines) for token_type in breaking_tokens):
-                    if newline_count:
-                        lines.backstep()
-                        del line_buffer[-newline_count:]
+                    cls._drop_trailing_blanks(lines, line_buffer, newline_count)
                     break
                 # ...or it's a new list item
                 marker_info = cls.parse_marker(next_line)
                 if marker_info is not None:
                     next_marker = marker_info
                     break
-                # ...or the line above it was blank
-                if newline_count:
-                    lines.backstep()
-                    del line_buffer[-newline_count:]
+                # ...or what the item holds last is no paragraph, as after a blank line
+                if not leaf.paragraph:
+                    cls._drop_trailing_blanks(lines, line_buffer, newline_count)
                     break
                 continuation = next_line
+            else:
+                leaf.add(continuation)
 
             line_buffer.append(continuation)
             newline_count = newline_count + 1 if continuation == '\n' else 0
@@ -713,6 +803,13 @@ class ListItem(BlockToken):
         # recognized before span-level parsing.
         parse_buffer = tokenizer.tokenize_block(line_buffer, _token_types, start_line=start_line, depth=lines.depth + 1)
         return (parse_buffer, indentation, prepend, leader, start_line), next_marker
+
+    @staticmethod
+    def _drop_trailing_blanks(lines, line_buffer, newline_count):
+        # The blank lines the item ends on belong to the list, not to the item.
+        if newline_count:
+            lines.backstep()
+            del line_buffer[-newline_count:]
 
 
 class Table(BlockToken):
