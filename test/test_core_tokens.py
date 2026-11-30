@@ -392,8 +392,10 @@ class TestCoreTokens(TestCase):
         # Openers that close no link are left out of emphasis processing, as
         # if they had been taken out of the list when their bracket closed.
         self.assertEqual(markdown('_a[]__*a]_'), '<p><em>a[]__*a]</em></p>\n')
+        # The rule of three reads whole runs (CommonMark 6.2, rule 9), as
+        # markdown-it does here.
         self.assertEqual(markdown('**[****]a*_'),
-                         '<p><strong>[</strong>*<em>]a</em>_</p>\n')
+                         '<p>**[***<em>]a</em>_</p>\n')
         # Openers set inactive by a link are left out too.
         self.assertEqual(markdown('*a**[[a]](u)*a**a*\n\n[a]: /u\n'),
                          '<p><em>a</em>*[<a href="/u">a</a>](u)<em>a**a</em></p>\n')

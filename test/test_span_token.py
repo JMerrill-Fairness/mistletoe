@@ -37,11 +37,11 @@ class TestStrong(TestBranchToken):
         self._test_token(next(tokens), '***baz', children=False)
 
     def test_overlapping_delimiter_runs_do_not_crash(self):
+        # commonmark.js, markdown-it and Pandoc all give `**a***<em>a</em>` here.
         tokens = list(span_token.tokenize_inner('**a****a*'))
-        self.assertEqual(len(tokens), 3)
-        self.assertIsInstance(tokens[0], span_token.Strong)
-        self.assertIsInstance(tokens[2], span_token.Emphasis)
-        self.mock.assert_any_call('*')
+        self.assertEqual(len(tokens), 2)
+        self.assertIsInstance(tokens[1], span_token.Emphasis)
+        self.mock.assert_any_call('**a***')
 
     def test_issue_261_asterisk_sequences_do_not_crash(self):
         cases = [
@@ -84,6 +84,13 @@ class TestTrailingBackslash(unittest.TestCase):
     def test_backslash_ending_the_text_is_no_part_of_a_run(self):
         # A backslash at the end of the text is literal (CommonMark 2.4).
         self.assertEqual(markdown('**a*\\'), '<p>*<em>a</em>\\</p>\n')
+
+class TestRuleOfThree(unittest.TestCase):
+    def test_the_rule_reads_the_lengths_of_whole_runs(self):
+        # CommonMark 6.2, rule 9, sums the lengths of the delimiter runs, not
+        # what earlier matches left of them.
+        self.assertEqual(markdown('***a** b**c'),
+                         '<p><em><strong>a</strong> b</em>*c</p>\n')
 
 class TestInlineCode(TestBranchToken):
     def _test_parse_enclosed(self, encl_type, encl_delimiter):
