@@ -9,7 +9,8 @@ from unittest import TestCase
 from unittest.mock import patch
 from mistletoe import block_token, block_tokenizer, core_tokens, markdown, span_token
 from mistletoe.core_tokens import (MatchObj, Delimiter, follows, shift_whitespace,
-        is_control_char, deactivate_delimiters, preceded_by, succeeded_by)
+        is_control_char, deactivate_delimiters, preceded_by, succeeded_by,
+        find_link_image)
 
 
 SEQUENCES = (str, list, tuple)
@@ -350,6 +351,30 @@ class TestCoreTokens(TestCase):
                 self.assertEqual(markdown(definition * n + '\n[a]\n'),
                                  '<p><a {}>a</a></p>\n'.format(attributes))
 
+    def test_closing_brackets_after_emphasis_take_linear_work(self):
+        # A closing bracket looks for the nearest opener. Going back over the
+        # emphasis delimiters after it, for every closing bracket, would
+        # quadruple the work as `n` doubles: with no opener at all, with one
+        # below every delimiter, and with one before each.
+        n = 1000
+        for start, run in (('a ', '* '), ('a [ ', '* '), ('a ', '[ * ')):
+            with self.subTest(start=start, run=run):
+                small, large = (work_of(start + run * size + ']' * size)
+                                for size in (n, 2 * n))
+                self.assertLess(large, 3 * small)
+                source = start + run * n + ']' * n
+                self.assertEqual(markdown(source), '<p>{}</p>\n'.format(source))
+
+    def test_emphasis_around_openers_that_make_no_link(self):
+        # Openers that close no link are left out of emphasis processing, as
+        # if they had been taken out of the list when their bracket closed.
+        self.assertEqual(markdown('_a[]__*a]_'), '<p><em>a[]__*a]</em></p>\n')
+        self.assertEqual(markdown('**[****]a*_'),
+                         '<p><strong>[</strong>*<em>]a</em>_</p>\n')
+        # Openers set inactive by a link are left out too.
+        self.assertEqual(markdown('*a**[[a]](u)*a**a*\n\n[a]: /u\n'),
+                         '<p><em>a</em>*[<a href="/u">a</a>](u)<em>a**a</em></p>\n')
+
     def test_reference_links_with_nested_brackets(self):
         source = '[ref] [[ref]] [a][ref] [ref][]\n\n[ref]: /url\n'
         self.assertEqual(
@@ -464,6 +489,18 @@ class TestCoreTokens(TestCase):
         char = chr(0)
         self.assertTrue(is_control_char(char))
         self.assertFalse(is_control_char('a'))
+
+    def test_find_link_image_without_brackets_skips_removed_openers(self):
+        # Called without its stack of openers, find_link_image works them out
+        # from the list, leaving out the one marked removed.
+        string = '[a [b](c)'
+        delimiters = [Delimiter(0, 1, string), Delimiter(3, 4, string)]
+        delimiters[1].removed = True
+        matches = []
+        self.assertEqual(find_link_image(string, 5, delimiters, matches), 8)
+        self.assertEqual([(m.type, m.start(), m.end()) for m in matches],
+                         [('Link', 0, 9)])
+        self.assertEqual(delimiters, [])
 
     def test_deactivate_delimiters(self):
         s = 'abc'
