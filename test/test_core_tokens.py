@@ -259,12 +259,51 @@ class TestCoreTokens(TestCase):
                 self.assertEqual(markdown(source + reference),
                                  '<p>{}</p>\n'.format(source))
 
+    def test_links_after_unclosed_openers_take_linear_work(self):
+        # Every link sets the `[` openers before it inactive, and those stay
+        # in the list beside `![` openers and emphasis runs. Going over all of
+        # them again for every link would quadruple the work as `n` doubles.
+        # Each link also has an unclosed opener of its own just before it.
+        # The links are shortcut references, which read nothing after their
+        # closing bracket: an inline link reads its destination from a copy of
+        # the rest of the string, a separate defect.
+        n = 1000
+        definition = '\n\n[a]: b\n'
+        for before in ('[', '![', '* '):
+            with self.subTest(before=before):
+                small, large = (
+                    work_of('a ' + before * size + (' ' + before + '[a]') * size + definition)
+                    for size in (n, 2 * n))
+                self.assertLess(large, 3 * small)
+                self.assertEqual(
+                    markdown('a ' + before * n + (' ' + before + '[a]') * n + definition),
+                    '<p>a {}{}</p>\n'.format(
+                        before * n, (' ' + before + '<a href="b">a</a>') * n),
+                )
+
     def test_reference_links_with_nested_brackets(self):
         source = '[ref] [[ref]] [a][ref] [ref][]\n\n[ref]: /url\n'
         self.assertEqual(
             markdown(source),
             '<p><a href="/url">ref</a> [<a href="/url">ref</a>] '
             '<a href="/url">a</a> <a href="/url">ref</a></p>\n',
+        )
+
+    def test_links_set_every_earlier_link_opener_inactive(self):
+        # Both openers below the link, not only the nearest.
+        self.assertEqual(
+            markdown('[a [x [b](c) ] ](d)'),
+            '<p>[a [x <a href="c">b</a> ] ](d)</p>\n',
+        )
+        # `[x` came after the first link and is set inactive by the second.
+        self.assertEqual(
+            markdown('[a [b](c) [x [d](e) ](f)'),
+            '<p>[a <a href="c">b</a> [x <a href="e">d</a> ](f)</p>\n',
+        )
+        # An image opener stays active under links.
+        self.assertEqual(
+            markdown('![a [b](c) [d](e)](f)'),
+            '<p><img src="f" alt="a b d" /></p>\n',
         )
 
     def test_code_spans_inside_and_after_links(self):
