@@ -193,6 +193,14 @@ class TestLink(TestBranchToken):
             'link', target='/my uri', title='a title')
 
 
+class TestLinkDestinationControlCharacters(unittest.TestCase):
+    def test_no_control_character_escaped_or_not(self):
+        # CommonMark 6.3: a link destination does not include ASCII control
+        # characters, so each of these stays text.
+        for source in ('[a](b\x01c)', '[a](b\\\x01c)', '[a](b\x7fc)'):
+            with self.subTest(source=source):
+                self.assertEqual(markdown(source), '<p>{}</p>\n'.format(source))
+
 class TestAutoLink(TestBranchToken):
     def test_parse(self):
         self._test_parse(span_token.AutoLink, '<ftp://foo.com>', 'ftp://foo.com', target='ftp://foo.com')
