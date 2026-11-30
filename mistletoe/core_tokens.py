@@ -88,7 +88,8 @@ def find_core_tokens(string, root):
             escaped = False
         i += 1
     if in_delimiter_run:
-        delimiters.append(Delimiter(start, i, string))
+        # A backslash ending the text is no part of the run before it.
+        delimiters.append(Delimiter(start, i if not escaped else i - 1, string))
     process_emphasis(string, None, delimiters, matches)
     return matches
 

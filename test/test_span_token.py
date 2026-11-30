@@ -80,6 +80,11 @@ class TestEmphasis(TestBranchToken):
         self._test_token(next(tokens), 'punctuation', children=False)
 
 
+class TestTrailingBackslash(unittest.TestCase):
+    def test_backslash_ending_the_text_is_no_part_of_a_run(self):
+        # A backslash at the end of the text is literal (CommonMark 2.4).
+        self.assertEqual(markdown('**a*\\'), '<p>*<em>a</em>\\</p>\n')
+
 class TestInlineCode(TestBranchToken):
     def _test_parse_enclosed(self, encl_type, encl_delimiter):
         token = self._test_parse(encl_type, '{delim}`some text`{delim}'.format(delim=encl_delimiter), 'some text')
