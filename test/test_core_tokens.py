@@ -66,6 +66,15 @@ PRICES = {
     (re.Pattern, 'match'): lambda r, a, x: (x.end() if x else len(a[0])) - (a[1] if a[1:] else 0),
     (re.Pattern, 'finditer'): lambda r, a, x: 0,
     (re.Pattern, 'sub'): lambda r, a, x: len(a[1]) + len(x),
+    # What the span tokenizer and the span tokens call, for test_span_token.
+    setattr: lambda r, a, x: 1,
+    getattr: lambda r, a, x: 1,
+    # any is given generators, whose items are counted as they run.
+    any: lambda r, a, x: 1,
+    (str, 'replace'): lambda r, a, x: len(r) + len(x),
+    (str, 'isspace'): lambda r, a, x: len(r),
+    # list.insert moves the items after where it puts its item.
+    (list, 'insert'): lambda r, a, x: len(r) - min(operator.index(a[0]) % len(r), len(r) - 1),
 }
 
 
@@ -124,6 +133,12 @@ class Work:
             self.count += size(item)
             yield item
 
+    def spread(self, iterable):
+        # A * in a list, tuple or call copies the elements it unpacks.
+        items = list(iterable)
+        self.count += len(items)
+        return items
+
     def searched(self, matches, string, pos=0):
         for match in matches:
             self.count += match.end() - pos
@@ -177,7 +192,6 @@ class Priced(ast.NodeTransformer):
     operation in it, reports to `_work`."""
 
     def generic_visit(self, node):
-        assert not isinstance(node, ast.Starred) or isinstance(node.ctx, ast.Store), 'no price for unpacking'
         super().generic_visit(node)
         for field, value in ast.iter_fields(node):
             if value and isinstance(value, list) and isinstance(value[0], ast.stmt) \
@@ -185,6 +199,12 @@ class Priced(ast.NodeTransformer):
                 setattr(node, field, [s for index, statement in enumerate(value) for s in (
                     [at(statement, ast.Expr(hook('step', statement))), statement]
                     if runs(node, index, statement) else [statement])])
+        return node
+
+    def visit_Starred(self, node):
+        if isinstance(node.ctx, ast.Store):
+            return self.generic_visit(node)
+        node.value = hook('spread', node.value, self.visit(node.value))
         return node
 
     def visit_Subscript(self, node):
@@ -242,6 +262,9 @@ class Priced(ast.NodeTransformer):
 
     def visit_Call(self, node):
         self.generic_visit(node)
+        if isinstance(node.func, ast.Name) and node.func.id == 'globals':
+            # globals() reads the frame it is called from; its statement's step counts it.
+            return node
         call = hook('call', node, node.func, *node.args)
         call.keywords = node.keywords
         return call
