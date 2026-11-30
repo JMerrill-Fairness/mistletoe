@@ -108,6 +108,7 @@ class TestLazyLinesContinueOnlyParagraphs(unittest.TestCase):
             with self.subTest(source=source):
                 self.assertEqual(markdown(source), html)
 
+
 class TestCodeFence(TestToken):
     def test_match_fenced_code(self):
         lines = ['```sh\n', 'rm dir\n', 'mkdir test\n', '```\n']

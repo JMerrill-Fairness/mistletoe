@@ -85,12 +85,14 @@ class TestTrailingBackslash(unittest.TestCase):
         # A backslash at the end of the text is literal (CommonMark 2.4).
         self.assertEqual(markdown('**a*\\'), '<p>*<em>a</em>\\</p>\n')
 
+
 class TestRuleOfThree(unittest.TestCase):
     def test_the_rule_reads_the_lengths_of_whole_runs(self):
         # CommonMark 6.2, rule 9, sums the lengths of the delimiter runs, not
         # what earlier matches left of them.
         self.assertEqual(markdown('***a** b**c'),
                          '<p><em><strong>a</strong> b</em>*c</p>\n')
+
 
 class TestDelimitersOutsideAutolinksAndHtml(unittest.TestCase):
     def test_autolinks_and_raw_html_hold_no_delimiters(self):
@@ -100,11 +102,13 @@ class TestDelimitersOutsideAutolinksAndHtml(unittest.TestCase):
         self.assertEqual(markdown('_a <span title="_">b_'),
                          '<p><em>a <span title="_">b</em></p>\n')
 
+
 class TestOpenersBottom(unittest.TestCase):
     def test_one_bottom_for_each_kind_of_closer(self):
         # CommonMark, appendix A: a closer that finds no opener limits the
         # search of later closers of its kind only.
         self.assertEqual(markdown('_(*__)_'), '<p><em>(*__)</em></p>\n')
+
 
 class TestInlineCode(TestBranchToken):
     def _test_parse_enclosed(self, encl_type, encl_delimiter):
@@ -161,6 +165,7 @@ class TestStrikethroughDelimiters(unittest.TestCase):
             markdown('**~~a~~** and ~~b~~\n'),
             '<p><strong><del>a</del></strong> and <del>b</del></p>\n')
 
+
 class TestStrikethroughRuns(unittest.TestCase):
     def test_three_tildes_strike_nothing(self):
         # GFM 6.5, example 493: three or more tildes do not create a strikethrough.
@@ -171,6 +176,7 @@ class TestStrikethroughRuns(unittest.TestCase):
         # Strikethrough is an emphasis type (GFM 6.5): a run after whitespace
         # closes nothing, and a closer takes the nearest opener.
         self.assertEqual(markdown('~~a ~~b~~\n'), '<p>~~a <del>b</del></p>\n')
+
 
 class TestLink(TestBranchToken):
     def test_parse(self):
@@ -200,6 +206,7 @@ class TestLinkDestinationControlCharacters(unittest.TestCase):
         for source in ('[a](b\x01c)', '[a](b\\\x01c)', '[a](b\x7fc)'):
             with self.subTest(source=source):
                 self.assertEqual(markdown(source), '<p>{}</p>\n'.format(source))
+
 
 class TestAutoLink(TestBranchToken):
     def test_parse(self):
