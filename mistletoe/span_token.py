@@ -97,7 +97,17 @@ class CoreTokens(SpanToken):
 
     @classmethod
     def find(cls, string):
-        return core_tokens.find_core_tokens(string, token._root_node)
+        # The core tokens skip autolinks and raw HTML, which bind more tightly.
+        atomic = [(_opening(match), match.end())
+                  for token_type in (AutoLink, HtmlSpan)
+                  if any(registered is token_type for registered in _token_types)
+                  for match in token_type.find(string)]
+        return core_tokens.find_core_tokens(string, token._root_node, atomic=atomic)
+
+
+def _opening(match):
+    """Where an autolink or raw HTML match opens: its `<`, after any escaped backslashes."""
+    return match.end() - len(match.group(0).lstrip('\\'))
 
 
 class Strong(SpanToken):

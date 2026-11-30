@@ -26,7 +26,7 @@ code_pattern = re.compile(r"(?<!\\|`)(?:\\\\)*(`+)(?!`)(.+?)(?<!`)\1(?!`)", re.D
 _code_matches: list[re.Match[str]] = []
 
 
-def find_core_tokens(string, root):
+def find_core_tokens(string, root, atomic=()):
     delimiters = []
     matches = []
     escaped = False
@@ -36,6 +36,7 @@ def find_core_tokens(string, root):
     i = 0
     code_matches = iter(code_pattern.finditer(string))
     code_match = next(code_matches, None)
+    skips = _Skips(atomic)
     bracket_prefix = _unescaped_bracket_prefix(string) if root and root.footnotes else None
     while i < len(string):
         while code_match is not None and code_match.start() < i:
@@ -46,13 +47,17 @@ def find_core_tokens(string, root):
                 code_matches = iter(code_pattern.finditer(string, i))
             code_match = next(code_matches, None)
         if code_match is not None and i == code_match.start():
-            if in_delimiter_run is not None:
-                delimiters.append(Delimiter(start, i if not escaped else i - 1, string))
-                in_delimiter_run = None
-                escaped = False
+            _close_run(delimiters, in_delimiter_run, start, i if not escaped else i - 1, string)
+            in_delimiter_run, escaped = None, False
             _code_matches.append(code_match)
             i = code_match.end()
             code_match = next(code_matches, None)
+            continue
+        skip_to = skips.end_at(i)
+        if skip_to is not None:
+            _close_run(delimiters, in_delimiter_run, start, i if not escaped else i - 1, string)
+            in_delimiter_run, escaped, in_image = None, False, False
+            i = skip_to
             continue
         c = string[i]
         if c == '\\' and not escaped:
@@ -85,6 +90,33 @@ def find_core_tokens(string, root):
         delimiters.append(Delimiter(start, i, string))
     process_emphasis(string, None, delimiters, matches)
     return matches
+
+
+class _Skips:
+    """
+    The autolinks and raw HTML a scan passes over, as (start, end) pairs: like
+    code spans, they bind more tightly than emphasis and links (CommonMark 6.1).
+    """
+
+    def __init__(self, spans):
+        self._spans = iter(sorted(spans))
+        self._next = next(self._spans, None)
+
+    def end_at(self, i):
+        """Where the span opening at `i` ends, or None. Spans opening before `i` are passed over."""
+        while self._next is not None and self._next[0] < i:
+            self._next = next(self._spans, None)
+        if self._next is None or self._next[0] != i:
+            return None
+        end = self._next[1]
+        self._next = next(self._spans, None)
+        return end
+
+
+def _close_run(delimiters, run, start, end, string):
+    """Add the delimiter run from `start` to `end` when one is open."""
+    if run is not None:
+        delimiters.append(Delimiter(start, end, string))
 
 
 def _unescaped_bracket_prefix(string):
