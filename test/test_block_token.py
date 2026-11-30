@@ -94,6 +94,20 @@ class TestQuote(unittest.TestCase):
                          [block_token.Paragraph, block_token.Table])
 
 
+class TestLazyLinesContinueOnlyParagraphs(unittest.TestCase):
+    def test_no_lazy_line_after_a_block_that_is_no_paragraph(self):
+        # CommonMark 5.1 and 5.2: only a paragraph takes a lazy continuation line.
+        cases = [
+            ('> # h\nlazy\n', '<blockquote>\n<h1>h</h1>\n</blockquote>\n<p>lazy</p>\n'),
+            ('> ***\nlazy\n', '<blockquote>\n<hr />\n</blockquote>\n<p>lazy</p>\n'),
+            ('- # h\nlazy\n', '<ul>\n<li>\n<h1>h</h1>\n</li>\n</ul>\n<p>lazy</p>\n'),
+            ('> ```\n> a\nb\n',
+             '<blockquote>\n<pre><code>a\n</code></pre>\n</blockquote>\n<p>b</p>\n'),
+        ]
+        for source, html in cases:
+            with self.subTest(source=source):
+                self.assertEqual(markdown(source), html)
+
 class TestCodeFence(TestToken):
     def test_match_fenced_code(self):
         lines = ['```sh\n', 'rm dir\n', 'mkdir test\n', '```\n']
