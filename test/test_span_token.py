@@ -3,6 +3,8 @@ import unittest
 from unittest.mock import ANY, Mock, call, patch
 from mistletoe import markdown, span_token, span_tokenizer
 from test.test_core_tokens import work_of
+from mistletoe.block_token import Document
+from mistletoe.html_renderer import HtmlRenderer
 
 
 class TestBranchToken(unittest.TestCase):
@@ -109,6 +111,69 @@ class TestOpenersBottom(unittest.TestCase):
         # CommonMark, appendix A: a closer that finds no opener limits the
         # search of later closers of its kind only.
         self.assertEqual(markdown('_(*__)_'), '<p><em>(*__)</em></p>\n')
+
+
+class _Dollars(span_token.CoreTokens):
+    """Core tokens that also pass over each `$...$`, from every dollar, overlapping."""
+
+    @classmethod
+    def atomic(cls, string):
+        spans = super().atomic(string)
+        for start in range(len(string)):
+            if string.startswith('$', start):
+                end = string.find('$', start + 1)
+                if end > start:
+                    spans.append((start, end + 1))
+        return spans
+
+
+def _rendered_with(core_tokens, text):
+    """`text` rendered as HTML with `core_tokens` in CoreTokens' place."""
+    with HtmlRenderer() as renderer:
+        types = span_token._token_types
+        types[types.index(span_token.CoreTokens)] = core_tokens
+        return renderer.render(Document(text))
+
+
+class TestCoreTokensAtomicSpans(unittest.TestCase):
+    def test_atomic_gives_the_autolinks_and_the_raw_html_where_each_is_a_token_type(self):
+        text = 'a <http://x> <b> c'
+        self.assertEqual(span_token.CoreTokens.atomic(text), [(2, 12)])
+        with HtmlRenderer():
+            self.assertEqual(span_token.CoreTokens.atomic(text), [(2, 12), (13, 16)])
+            self.assertEqual(span_token.CoreTokens.atomic('<b>'), [(0, 3)])
+            self.assertEqual(span_token.CoreTokens.atomic('plain'), [])
+
+    def test_a_subclass_adds_spans_that_hold_no_delimiters(self):
+        self.assertEqual(_rendered_with(span_token.CoreTokens, '*a $x*$ b*'),
+                         '<p><em>a $x</em>$ b*</p>\n')
+        self.assertEqual(_rendered_with(_Dollars, '*a $x*$ b*'),
+                         '<p><em>a $x*$ b</em></p>\n')
+        self.assertEqual(_rendered_with(_Dollars, '[a $x]$ b](u)'),
+                         '<p><a href="u">a $x]$ b</a></p>\n')
+        self.assertEqual(_rendered_with(span_token.CoreTokens, '~~a $x~~$ b~~'),
+                         '<p><del>a $x</del>$ b~~</p>\n')
+        self.assertEqual(_rendered_with(_Dollars, '~~a $x~~$ b~~'),
+                         '<p><del>a $x~~$ b</del></p>\n')
+
+    def test_a_backtick_in_a_subclass_span_opens_no_code_span(self):
+        self.assertEqual(_rendered_with(span_token.CoreTokens, '$a`$ `b`'),
+                         '<p>$a<code>$ </code>b`</p>\n')
+        self.assertEqual(_rendered_with(_Dollars, '$a`$ `b`'),
+                         '<p>$a`$ <code>b</code></p>\n')
+
+    def test_the_span_the_scan_reaches_first_is_taken(self):
+        # The span from the dollar in the code span is never reached, and
+        # one that opens inside a span taken before it is passed over, so
+        # the asterisk in it is a delimiter.
+        self.assertEqual(_rendered_with(_Dollars, '`$` *a $b*$ c*'),
+                         '<p><code>$</code> <em>a $b*$ c</em></p>\n')
+        self.assertEqual(_rendered_with(_Dollars, '*a $b $c*$ d*'),
+                         '<p><em>a $b $c</em>$ d*</p>\n')
+
+    def test_a_subclass_keeps_the_autolinks_and_raw_html(self):
+        self.assertEqual(_rendered_with(_Dollars, '*a <http://x*> $y*$ b*'),
+                         '<p><em>a <a href="http://x*">http://x*</a> $y*$ b</em></p>\n')
 
 
 class TestInlineCode(TestBranchToken):
