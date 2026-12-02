@@ -399,6 +399,10 @@ class BlockCode(BlockToken):
 
     @staticmethod
     def start(line):
+        # A blank line, of spaces and tabs however far they reach, starts no
+        # indented chunk (CommonMark 4.4).
+        if line.strip(' \t\r\n') == '':
+            return False
         return line.replace('\t', '    ', 1).startswith('    ')
 
     @classmethod
