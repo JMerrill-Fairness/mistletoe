@@ -97,12 +97,25 @@ class CoreTokens(SpanToken):
 
     @classmethod
     def find(cls, string):
-        # The core tokens skip autolinks and raw HTML, which bind more tightly.
-        atomic = [(_opening(match), match.end())
-                  for token_type in (AutoLink, HtmlSpan)
-                  if any(registered is token_type for registered in _token_types)
-                  for match in token_type.find(string)]
+        atomic = cls.atomic(string)
         return core_tokens.find_core_tokens(string, token._root_node, atomic=atomic)
+
+    @classmethod
+    def atomic(cls, string) -> list[tuple[int, int]]:
+        """
+        The spans of `string` the core tokens pass over, as (start, end) pairs:
+        its autolinks and raw HTML, where each is a token type, which bind more
+        tightly than emphasis and links (CommonMark 6.1), as code spans do.
+
+        The scan takes a span when it reaches the span's start, so spans may
+        overlap: one that opens inside a code span or a span taken before it is
+        passed over. A subclass put in this one's place may add the spans of
+        its own tokens that bind as tightly.
+        """
+        return [(_opening(match), match.end())
+                for token_type in (AutoLink, HtmlSpan)
+                if any(registered is token_type for registered in _token_types)
+                for match in token_type.find(string)]
 
 
 def _opening(match):
