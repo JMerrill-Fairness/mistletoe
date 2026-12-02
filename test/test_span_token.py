@@ -151,6 +151,10 @@ class TestCoreTokensAtomicSpans(unittest.TestCase):
                          '<p><em>a $x*$ b</em></p>\n')
         self.assertEqual(_rendered_with(_Dollars, '[a $x]$ b](u)'),
                          '<p><a href="u">a $x]$ b</a></p>\n')
+        self.assertEqual(_rendered_with(span_token.CoreTokens, '~~a $x~~$ b~~'),
+                         '<p><del>a $x</del>$ b~~</p>\n')
+        self.assertEqual(_rendered_with(_Dollars, '~~a $x~~$ b~~'),
+                         '<p><del>a $x~~$ b</del></p>\n')
 
     def test_a_backtick_in_a_subclass_span_opens_no_code_span(self):
         self.assertEqual(_rendered_with(span_token.CoreTokens, '$a`$ `b`'),
