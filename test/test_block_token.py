@@ -167,6 +167,36 @@ class TestBlockCode(TestToken):
         self._test_match(block_token.BlockCode, lines, arg, language='')
 
 
+class TestBlankLineOpensNoCode(unittest.TestCase):
+    # CommonMark (4.4): an indented chunk is non-blank lines; a blank line,
+    # of spaces and tabs however far they reach, cannot start one.
+    BLANKS = ['    ', '\t', ' \t', '      ', '\t\t']
+
+    def test_a_blank_line_does_not_start_indented_code(self):
+        for blank in self.BLANKS:
+            with self.subTest(blank=blank):
+                self.assertFalse(block_token.BlockCode.start(blank + '\n'))
+
+    def test_a_blank_line_between_paragraphs_separates_them(self):
+        for blank in self.BLANKS:
+            with self.subTest(blank=blank):
+                document = block_token.Document('a\n\n{}\nb\n'.format(blank))
+                self.assertEqual([type(child).__name__ for child in document.children],
+                                 ['Paragraph', 'Paragraph'])
+
+    def test_a_document_of_blank_lines_is_empty(self):
+        for blank in self.BLANKS:
+            with self.subTest(blank=blank):
+                self.assertEqual(block_token.Document(blank + '\n').children, [])
+
+    def test_an_indented_line_with_text_still_starts_indented_code(self):
+        for indent in ['    ', '\t', ' \t', '  \t']:
+            with self.subTest(indent=indent):
+                self.assertTrue(block_token.BlockCode.start(indent + 'x\n'))
+                [code] = block_token.Document(indent + 'x\n').children
+                self.assertEqual(code.content, 'x\n')
+
+
 class TestParagraph(TestToken):
     def setUp(self):
         super().setUp()
