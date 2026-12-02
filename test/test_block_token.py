@@ -5,6 +5,7 @@ from unittest.mock import call, patch
 
 from mistletoe import markdown
 from mistletoe import block_token, block_tokenizer, span_token
+from mistletoe.ast_renderer import get_ast
 
 
 class TestToken(unittest.TestCase):
@@ -649,6 +650,42 @@ class TestDocument(unittest.TestCase):
         document = block_token.Document(lines)
         self.assertIsInstance(document.children[0], block_token.Paragraph)
         self.assertEqual(len(document.children), 1)
+
+    def _read(self, text):
+        [paragraph] = block_token.Document(text).children
+        return [(type(child).__name__, child.content) for child in paragraph.children]
+
+    def test_a_string_is_split_only_at_line_endings(self):
+        # CommonMark (2.1): a line ending is a line feed, a carriage return not
+        # followed by a line feed, or both. str.splitlines also ends a line at
+        # each of these, which are characters of their line.
+        for char in '\u2028\u2029\u0085\v\f\x1c\x1d\x1e':
+            with self.subTest(char=hex(ord(char))):
+                self.assertEqual(self._read('a{}b\n'.format(char)),
+                                 [('RawText', 'a{}b'.format(char))])
+
+    def test_a_carriage_return_still_ends_a_line_alone_or_before_a_line_feed(self):
+        for text in ['a\rb\n', 'a\r\nb\r\n', 'a\rb', 'a\r\nb']:
+            with self.subTest(text=text):
+                self.assertEqual(self._read(text),
+                                 [('RawText', 'a\r'), ('LineBreak', ''), ('RawText', 'b')])
+
+    def test_line_numbers_count_line_endings_alone(self):
+        text = 'a\u2028b\u2029c\u0085d\n\n# e\r\rf\r\n\r\n# g\n'
+        document = block_token.Document(text)
+        self.assertEqual([(type(child).__name__, child.line_number) for child in document.children],
+                         [('Paragraph', 1), ('Heading', 3), ('Paragraph', 5), ('Heading', 7)])
+
+    def test_a_string_and_its_lines_give_the_same_document(self):
+        text = 'a\u2028b\nc\r\n\rd\x1ce'
+        lines = ['a\u2028b\n', 'c\r\n', '\r', 'd\x1ce']
+        from_text = get_ast(block_token.Document(text))
+        self.assertEqual(from_text, get_ast(block_token.Document(lines)))
+        self.assertEqual([(child['type'], child['line_number']) for child in from_text['children']],
+                         [('Paragraph', 1), ('Paragraph', 4)])
+
+    def test_an_empty_string_is_a_document_with_nothing_in_it(self):
+        self.assertEqual(block_token.Document('').children, [])
 
 
 class TestThematicBreak(unittest.TestCase):
