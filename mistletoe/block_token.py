@@ -22,6 +22,10 @@ Tokens to be included in the parsing process, in the order specified.
 __all__ = ['BlockCode', 'Heading', 'Quote', 'CodeFence', 'ThematicBreak',
            'List', 'Table', 'Footnote', 'Paragraph']
 
+# A line and its line ending, LF, CR or CRLF (CommonMark 2.1); or the
+# text's last line, which may have none.
+_line = re.compile(r'[^\r\n]*(?:\r\n?|\n)|[^\r\n]+\Z')
+
 
 def tokenize(lines):
     """
@@ -256,7 +260,10 @@ class Document(BlockToken):
 
         Args:
             lines: input markdown to be tokenized. If a string is provided,
-                it will be split into lines.
+                it will be split into lines at its line endings, as CommonMark
+                reads them: LF, CR or CRLF. Other characters
+                ``str.splitlines`` ends a line at, such as U+2028, are
+                characters of their line.
 
                 CAUTION: If the input lines end with Windows line endings (``\\r\\n``),
                 the parsing process will not work correctly. For performance reasons,
@@ -264,7 +271,7 @@ class Document(BlockToken):
                 them to this function, e.g. by calling ``lines.replace('\\r', '')``.
         """
         if isinstance(lines, str):
-            lines = lines.splitlines(keepends=True)
+            lines = _line.findall(lines)
         lines = [line if line.endswith('\n') else '{}\n'.format(line) for line in lines]
         self.footnotes: dict[str, tuple[str, str]] = {}
         self.line_number = 1
